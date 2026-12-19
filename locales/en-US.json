@@ -121,7 +121,7 @@
   "field": {
     "alias": "Model alias",
     "ctxSize": "Context size (tokens)",
-    "ctxAuto": "When checked, the context follows the selected model's native maximum (capped at 262144) and is rewritten on model switch; this turns off Auto-fit VRAM, since the fitter ignores an explicit context",
+    "ctxAuto": "Use model context size",
     "nGpuLayers": "GPU layers",
     "threads": "CPU threads",
     "parallel": "Parallel slots",

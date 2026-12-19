@@ -75,10 +75,10 @@ pub const CLIENT_H: i32 = 888;
 /// 统一控件高度（输入框、按钮、下拉框一致，避免高矮不齐）
 pub const CTL_H: i32 = 30;
 /// 单行字段的标签+控件行高
-pub const ROW_H: i32 = 62;
-/// 右侧三列几何
+const LABEL_H: i32 = 20;
+const ROW_H: i32 = LABEL_H + CTL_H + 8;
+/// 右侧起点和列间距
 pub const X0: i32 = 336;
-pub const COL_W: i32 = 268;
 pub const GAP: i32 = 12;
 
 /// 界面缩放系数（96 DPI 为基准）
@@ -536,18 +536,7 @@ pub fn populate(g: &mut Gui) {
                         }
                     }
                 }
-                // 选项文本本地化（值仍是 options 里的原字符串，保存不受影响）
-                combo_reset(ctl.hwnd);
-                for opt in ctl.options.iter() {
-                    let label = i18n(g, &format!("opt.{}", opt));
-                    let text = if label == format!("opt.{}", opt) {
-                        opt.to_string()
-                    } else {
-                        label
-                    };
-                    combo_add(ctl.hwnd, &text);
-                }
-                combo_select(ctl.hwnd, idx);
+                fill_options(g, ctl, idx);
             }
             Kind::Int => set_text(ctl.hwnd, &format!("{}", v.as_i64().unwrap_or(0))),
             Kind::Float => {
@@ -599,6 +588,17 @@ pub fn refresh_args_preview(g: &mut Gui) {
     set_text(g.args_view, &crate::settings::preview_args(&c, &path));
 }
 
+// 切换语言只更新下拉选项文字，保留尚未保存的选中项。
+fn fill_options(g: &Gui, ctl: &Ctl, selected: usize) {
+    combo_reset(ctl.hwnd);
+    for opt in ctl.options {
+        let key = format!("opt.{}", opt);
+        let label = i18n(g, &key);
+        combo_add(ctl.hwnd, if label == key { *opt } else { &label });
+    }
+    combo_select(ctl.hwnd, selected);
+}
+
 /// 刷新所有文案（切换语言或启动时调用）
 pub fn apply_language(g: &mut Gui) {
     g.lang = {
@@ -644,6 +644,9 @@ pub fn apply_language(g: &mut Gui) {
                 set_text(ctl.label, "");
             } else {
                 set_text(ctl.label, &text);
+                if ctl.kind == Kind::Select {
+                    fill_options(g, ctl, combo_index(ctl.hwnd));
+                }
             }
         }
     }
@@ -729,118 +732,83 @@ pub fn position_all(g: &mut Gui) {
     move_to(g.btn_estimate, w(220), h(597), w(96), h(CTL_H));
     move_to(g.args_view, w(16), h(630), w(300), h(242));
 
-    // ---- 右侧：三列网格 ----
-    move_to(g.lbl_common, w(X0), h(96), w(240), h(20));
-
-    let mut plain: Vec<&Ctl> = Vec::new();
-    let mut checks: Vec<&Ctl> = Vec::new();
-    let mut net_plain: Vec<&Ctl> = Vec::new();
-    let mut key_ctl: Option<&Ctl> = None;
-    for ctl in g.fields.iter() {
-        let section = FIELDS
-            .iter()
-            .find(|f| f.key == ctl.key)
-            .map(|f| f.section)
-            .unwrap_or("common");
-        if ctl.kind == Kind::MultilineText {
-            key_ctl = Some(ctl);
-        } else if ctl.kind == Kind::Bool {
-            // 「自动适配显存」不进勾选行，单独放到 Flash Attention 右边那一格
-            if ctl.key != "launch.autoFit" {
-                checks.push(ctl);
-            }
-        } else if section == "network" {
-            net_plain.push(ctl);
-        } else {
-            plain.push(ctl);
-        }
-    }
-
-    // 常用设置：两行三列
-    let mut y = 124;
-    for (i, ctl) in plain.iter().enumerate() {
-        let (row, col) = (i / 3, i % 3);
-        let cx = X0 + (col as i32) * (COL_W + GAP);
-        let cy = y + (row as i32) * ROW_H;
-        place_field(ctl, cx, cy, COL_W, k);
-    }
-    let rows = (plain.len() + 2) / 3;
-    // 「自动适配显存」：放到 Flash Attention 右边那一格
-    if let Some(fit) = g.fields.iter().find(|c| c.key == "launch.autoFit") {
-        if let Some(fi) = plain.iter().position(|c| c.key == "launch.flashAttn") {
-            let (row, col) = (fi / 3, fi % 3);
-            if col + 1 < 3 {
-                let cx = X0 + ((col + 1) as i32) * (COL_W + GAP);
-                let cy = y + (row as i32) * ROW_H;
-                move_to(fit.label, w(cx), h(cy), w(COL_W), h(20));
-                move_to(fit.hwnd, w(cx), h(cy + 22), w(COL_W), h(CTL_H));
+    // 右栏：四列共用同一组边界，跨列控件只占用内部间距。
+    const RIGHT: i32 = CLIENT_W - 16;
+    const WIDTH: i32 = RIGHT - X0;
+    const STEP: i32 = (WIDTH + GAP) / 4;
+    let col = |i: i32| X0 + i * STEP;
+    let span = |n: i32| n * STEP - GAP;
+    let field = |key: &str, x: i32, y: i32, width: i32| {
+        if let Some(ctl) = g.fields.iter().find(|c| c.key == key) {
+            if ctl.kind == Kind::Bool {
+                // 复选框自身带文字，不再占用额外的标签行。
+                move_to(ctl.label, w(x), h(y), 0, 0);
+                move_to(ctl.hwnd, w(x), h(y), w(width), h(CTL_H));
+            } else {
+                place_field(ctl, x, y, width, k);
             }
         }
-    }
-    y += (rows as i32) * ROW_H;
-
-    // 勾选项：横向一排，方框在文字左侧（单独占一行，不与上方控件重叠）
-    // 数量超过 3 个时按可用宽度均分，避免越界
-    let check_row_y = y + 4;
-    let n = checks.len().max(1) as i32;
-    let avail = 1164 - X0;
-    let (slot, step) = if n <= 3 {
-        (COL_W, COL_W + GAP)
-    } else {
-        let s = (avail - (n - 1) * GAP) / n;
-        (s, s + GAP)
     };
-    for (i, ctl) in checks.iter().enumerate() {
-        let cx = X0 + (i as i32) * step;
-        move_to(ctl.label, w(cx), h(check_row_y), 0, 0);
-        move_to(ctl.hwnd, w(cx), h(check_row_y), w(slot - 8), h(CTL_H));
-    }
-    y = check_row_y + 34;
 
-    // 网络与 API
-    move_to(g.lbl_network, w(X0), h(y), w(240), h(20));
-    y += 28;
-
-    // 自定义地址 / 端口：与上方行同间距
-    for (i, ctl) in net_plain.iter().enumerate() {
-        let cx = X0 + (i as i32) * (COL_W + GAP);
-        place_field(ctl, cx, y, COL_W, k);
+    move_to(g.lbl_common, w(X0), h(96), w(WIDTH), h(20));
+    let mut y = 120;
+    for (i, key) in ["launch.alias", "launch.ctxSize", "launch.nGpuLayers", "launch.engine"]
+        .iter().enumerate()
+    {
+        field(key, col(i as i32), y, span(1));
     }
-    // 「复制本机地址」放在第三列，与服务端口输入框同一行
-    move_to(
-        g.btn_copy_local,
-        w(X0 + 2 * (COL_W + GAP)),
-        h(y + 22),
-        w(120),
-        h(CTL_H),
-    );
     y += ROW_H;
+    field("launch.threads", col(0), y, span(1));
+    field("launch.parallel", col(1), y, span(1));
+    field("launch.flashAttn", col(2), y, span(1));
+    field("launch.autoFit", col(3), y + LABEL_H, span(1));
 
-    // 密钥：紧跟自定义地址下方，复制 / 生成新密钥按钮等高对齐
-    if let Some(ctl) = key_ctl {
-        move_to(ctl.label, w(X0), h(y - 4), w(320), h(18));
-        move_to(ctl.hwnd, w(X0), h(y + 18), w(420), h(CTL_H));
-        move_to(g.btn_copy_key, w(X0 + 428), h(y + 18), w(86), h(CTL_H));
-        move_to(g.btn_newkey, w(X0 + 522), h(y + 18), w(140), h(CTL_H));
-        move_to(g.btn_save, w(1064), h(y + 18), w(100), h(CTL_H));
-        y += 18 + CTL_H + 8;
-    }
+    // 每行末列留给后续开关；长标签可跨列，不再按开关总数压缩宽度。
+    y += ROW_H;
+    field("launch.vision", col(0), y, span(1));
+    field("app.ctxAuto", col(1), y, span(1));
+    field("launch.jinja", col(2), y, span(1));
+    y += CTL_H;
+    field("launch.mtp", col(0), y, span(1));
+    field("launch.specDraft", col(1), y, span(2));
 
-    move_to(g.lbl_hint, w(X0), h(y), w(700), h(20));
-    y += 26;
+    // 网络开关与分区标题同行，右侧仍留一格。
+    y += CTL_H + 8;
+    move_to(g.lbl_network, w(X0), h(y + 6), w(span(1)), h(20));
+    field("network.lanOpen", col(1), y, span(1));
+    field("network.apiKeyEnabled", col(2), y, span(1));
+    y += CTL_H + 4;
+    field("network.host", col(0), y, span(2));
+    field("network.port", col(2), y, span(1));
+    move_to(g.btn_copy_local, w(col(3)), h(y + LABEL_H), w(span(1)), h(CTL_H));
 
-    // ---- 右下角运行日志（标签在框外，避免标签底色盖住边框）----
-    move_to(g.lbl_log, w(X0), h(y), w(240), h(20));
-    move_to(g.btn_log_clear, w(1064), h(y - 2), w(100), h(CTL_H));
-    move_to(g.btn_kvmem_dl, w(956), h(y - 2), w(100), h(CTL_H));
-    move_to(g.btn_help, w(740), h(y - 2), w(88), h(CTL_H));
-    move_to(g.btn_llama_dl, w(848), h(y - 2), w(100), h(CTL_H));
-    // 顶部警示条（爆显存风险等），把日志区整体下移并缩短，给提示留出位置
-    // 放在按钮行下方（按钮结束于 y+28），否则这条 1160 宽的标签会盖住按钮底部几行
-    move_to(g.lbl_warn, w(X0), h(y + 30), w(1164 - X0), h(18));
-    let log_top = y + 50;
-    let log_h = 872 - log_top;
-    move_to(g.log_edit, w(X0), h(log_top), w(828), h(log_h.max(80)));
+    // 密钥和日志操作都从右边界回排，间距统一。
+    let buttons = |y: i32, items: &[(HWND, i32)]| {
+        let mut x = RIGHT;
+        for &(button, width) in items.iter().rev() {
+            x -= width;
+            move_to(button, w(x), h(y), w(width), h(CTL_H));
+            x -= GAP;
+        }
+        x - X0
+    };
+    y += ROW_H;
+    let key_width = buttons(y + LABEL_H, &[
+        (g.btn_copy_key, 84), (g.btn_newkey, 126), (g.btn_save, 114),
+    ]);
+    field("network.apiKeys", X0, y, key_width);
+    y += ROW_H;
+    move_to(g.lbl_hint, w(X0), h(y), w(WIDTH), h(20));
+
+    y += 24;
+    let title_width = buttons(y, &[
+        (g.btn_help, 88), (g.btn_llama_dl, 124), (g.btn_kvmem_dl, 124), (g.btn_log_clear, 100),
+    ]);
+    move_to(g.lbl_log, w(X0), h(y + 6), w(title_width), h(20));
+    y += CTL_H + 2;
+    move_to(g.lbl_warn, w(X0), h(y), w(WIDTH), h(18));
+    y += 20;
+    move_to(g.log_edit, w(X0), h(y), w(WIDTH), h(CLIENT_H - 16 - y));
 
     // 下拉框的闭合高度默认比输入框矮几像素，这里统一成 CTL_H
     for ctl in g.fields.iter() {
@@ -864,5 +832,5 @@ fn place_field(ctl: &Ctl, cx: i32, cy: i32, col_w: i32, k: f32) {
     let w = |v: i32| s(v, k);
     let h = |v: i32| s(v, k);
     move_to(ctl.label, w(cx), h(cy), w(col_w), h(18));
-    move_to(ctl.hwnd, w(cx), h(cy + 22), w(col_w - 14), h(CTL_H));
+    move_to(ctl.hwnd, w(cx), h(cy + LABEL_H), w(col_w), h(CTL_H));
 }
