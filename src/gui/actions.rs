@@ -1393,7 +1393,39 @@ fn start_server(g: &mut Gui) {
         msg_box(g.hwnd, &msg, &i18n(g, "status.error"), MB_OK | MB_ICONWARNING);
         return;
     }
-    // 先量基线显存：必须赶在 spawn 之前，否则模型显存已经算进去了
+    // 引擎目录里没有任何 GPU 后端（ggml-cuda/vulkan/...）时，llama.cpp 会静默
+    // 退成纯 CPU：显存几乎不用、内存被权重占满、生成慢到不可用。
+    // 这种情况多半是下载了 CPU 版压缩包，这里明确告警，别让人误以为是模型问题。
+    if cfg_snapshot.s("launch.engine", "llama.cpp") == "llama.cpp"
+        && cfg_snapshot.i("launch.nGpuLayers", 99) != 0
+        && crate::sysinfo::sample().vram_total_mb > 0
+    {
+        let has_gpu_backend = crate::process::Launcher::resolve_exe(&cfg_snapshot)
+            .ok()
+            .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+            .map(|dir| {
+                std::fs::read_dir(&dir)
+                    .map(|rd| {
+                        rd.flatten().any(|e| {
+                            let n = e.file_name().to_string_lossy().to_ascii_lowercase();
+                            n.ends_with(".dll")
+                                && n.starts_with("ggml-")
+                                && ["cuda", "vulkan", "sycl", "hip", "rocm", "opencl", "metal"]
+                                    .iter()
+                                    .any(|k| n.contains(k))
+                        })
+                    })
+                    .unwrap_or(false)
+            })
+            .unwrap_or(true);
+        if !has_gpu_backend {
+            let msg = i18n(g, "warn.gpuBackendMissing");
+            if let Ok(app) = g.shared.lock() {
+                app.launcher.push_log(&msg, "");
+            }
+            set_text(g.lbl_hint, &msg);
+        }
+    }    // 先量基线显存：必须赶在 spawn 之前，否则模型显存已经算进去了
     let vram_baseline = crate::monitor::gpu_mem_used_mb().unwrap_or(0);
     let res = match g.shared.lock() {
         Ok(mut app) => {

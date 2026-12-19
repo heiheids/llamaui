@@ -315,7 +315,8 @@
   },
   "warn": {
     "ctxTooSmall": "Note: context size is only {cur} tokens (model supports up to {native}). Agent frameworks reserve ~1500 completion + 65536 compaction headroom, so a window below 67000 fails outright; set Context size to 131072.",
-    "vramRisk": "⚠ VRAM is nearly full - risk of running out of memory: enable KV quantization (-ctk q8_0 -ctv q8_0) or use a KVMem engine"
+    "vramRisk": "⚠ VRAM is nearly full - risk of running out of memory: enable KV quantization (-ctk q8_0 -ctv q8_0) or use a KVMem engine",
+    "gpuBackendMissing": "⚠ The engine folder has no GPU backend (no ggml-cuda.dll etc.), so the model falls back to CPU: VRAM stays empty, RAM fills up and generation is very slow. Re-download the CUDA (or Vulkan) build of llama.cpp"
   },
   "fit": {
     "structMixed": "Architecture: {layers} layers, 1 full-attention layer per {interval} -> {kvl} KV layers, {heads} KV heads, K/V dim {dim}",
@@ -327,7 +328,8 @@
     "slidingSuffix": "  (this model uses sliding-window layers; its KV size can only be confirmed by measurement)",
     "structSliding": "Architecture: {layers} layers with per-layer sliding window ({win}) -> {kvl} KV layers, {heads} KV heads, K/V dim {dim}",
     "calibrated": "Measured ({pts}): {measured} GB at {ctx} context; scaling that gives {gb128} GB at 128K (the structural formula only says {formula} GB, short by {diff} GB)"
-  },  "help": {
+  },
+  "help": {
     "header": "These are the arguments this build will pass to llama-server, explained one by one.\r\nDescriptions are based on the official --help of the bundled llama.cpp (b12549). Lines starting with * are the flag and its value; the next two lines give the Chinese explanation and the official English text.\r\nScroll with the wheel or the scrollbar on the right to see every argument."
   },
   "monitor": {
@@ -367,7 +369,8 @@
     "colDecode": "Decode/s",
     "colTotal": "Total",
     "colMtp": "MTP"
-  },  "opt": {
+  },
+  "opt": {
     "auto": "auto",
     "on": "on",
     "off": "off"
