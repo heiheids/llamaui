@@ -187,6 +187,9 @@ pub const FIELDS: &[Field] = &[
     f("launch.autoFit", Kind::Bool, "common", "field.autoFit", "hint.autoFit", false),
     f("launch.jinja", Kind::Bool, "common", "field.jinja", "hint.jinja", false),
     f("launch.mtp", Kind::Bool, "common", "field.mtp", "hint.mtp", false),
+    // 外部草稿模型（dflash / dspark / eagle3）投机解码。模型同目录里找到草稿
+    // GGUF 时会自动勾选，找不到就不勾。
+    f("launch.specDraft", Kind::Bool, "common", "field.specDraft", "hint.specDraft", false),
     // ---------- 常用：网络 / API ----------
     f("network.lanOpen", Kind::Bool, "network", "field.lanOpen", "hint.lanOpen", false),
     f("network.host", Kind::Text, "network", "field.host", "hint.host", false),
@@ -202,6 +205,8 @@ pub const FIELDS: &[Field] = &[
     f("launch.autoFit", Kind::Bool, "advanced", "field.autoFit", "hint.autoFit", true),
     num("launch.fitTarget", "advanced", "field.fitTarget", "hint.fitTarget", 0.0, 65536.0, 256.0, true),
     num("launch.fitMinCtx", "advanced", "field.fitMinCtx", "hint.fitMinCtx", 2048.0, 1048576.0, 1024.0, true),
+    // 草稿长度：本机实测 1~2 最好，15 反而慢三倍
+    num("launch.specDraftN", "advanced", "field.specDraftN", "hint.specDraftN", 1.0, 32.0, 1.0, true),
     // 专家权重留在内存时，可以把最近用到的专家缓存到显存（MoE 模型提速）
     num("gpu.moeCacheMiB", "advanced", "field.moeCacheMiB", "hint.moeCacheMiB", 0.0, 65536.0, 512.0, true),
     // 提示词缓存：同一段前缀再次提问时直接复用，省掉重复预填充
@@ -273,6 +278,9 @@ pub fn defaults() -> Json {
     c.set_path("launch.parallel", Json::Num(1.0));
     c.set_path("launch.flashAttn", Json::str("auto"));
     c.set_path("launch.jinja", Json::Bool(true));
+    c.set_path("launch.mtp", Json::Bool(false));
+    c.set_path("launch.specDraft", Json::Bool(false));
+    c.set_path("launch.specDraftN", Json::Num(2.0));
     c.set_path("launch.batchSize", Json::Num(2048.0));
     c.set_path("launch.ubatchSize", Json::Num(512.0));
     c.set_path("launch.loadMode", Json::str("auto"));
@@ -476,6 +484,99 @@ fn model_is_thinking(model_path: &str) -> bool {
     }
     crate::gguf::read(model_path)
         .map(|i| i.thinking)
+        .unwrap_or(false)
+}
+
+/// 在主模型同目录里找外部草稿模型（dflash / dspark / eagle3）。
+/// 返回 (草稿文件绝对路径, --spec-type 对应的值)。
+/// 多个候选时取文件名与主模型最相似的那个。
+pub fn find_draft_file(model_path: &str) -> Option<(String, String)> {
+    let dir = std::path::Path::new(model_path).parent()?;
+    let main_stem = std::path::Path::new(model_path)
+        .file_stem()
+        .map(|s| s.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+    let mut best: Option<(usize, String, String)> = None;
+    let rd = std::fs::read_dir(dir).ok()?;
+    for e in rd.flatten() {
+        let p = e.path();
+        if !p.is_file() {
+            continue;
+        }
+        let name = p.file_name().map(|s| s.to_string_lossy().to_ascii_lowercase());
+        let Some(name) = name else { continue };
+        if !name.ends_with(".gguf") || name.contains("mmproj") {
+            continue;
+        }
+        let Some(info) = crate::gguf::read(&p.to_string_lossy()) else {
+            continue;
+        };
+        let arch = info.arch.to_ascii_lowercase();
+        let spec_type = match arch.as_str() {
+            "dflash" | "dflash2" => Some("draft-dflash"),
+            "dspark" => Some("draft-dspark"),
+            "eagle" | "eagle3" => Some("draft-eagle3"),
+            _ => None,
+        };
+        let Some(spec_type) = spec_type else {
+            continue;
+        };
+        // 文件名和主模型越像越优先（去掉前缀后比较公共部分）
+        let core = name
+            .trim_end_matches(".gguf")
+            .trim_start_matches("dflash-")
+            .trim_start_matches("dspark-")
+            .trim_start_matches("eagle3-")
+            .trim_start_matches("eagle-");
+        let common = main_stem
+            .chars()
+            .zip(core.chars())
+            .take_while(|(a, b)| a == b)
+            .count();
+        let better = match &best {
+            Some((bc, _, _)) => common > *bc,
+            None => true,
+        };
+        if better {
+            best = Some((common, p.to_string_lossy().to_string(), spec_type.to_string()));
+        }
+    }
+    best.map(|(_, p, t)| (p, t))
+}
+
+/// 在主模型同目录里找 MTP 伴随文件（如 mtp-Qwen4-*.gguf）。
+/// 只有文件带 nextn_predict_layers 且名字像 mtp/nextn 才算。
+pub fn find_mtp_file(model_path: &str) -> Option<String> {
+    let dir = std::path::Path::new(model_path).parent()?;
+    let rd = std::fs::read_dir(dir).ok()?;
+    for e in rd.flatten() {
+        let p = e.path();
+        if !p.is_file() {
+            continue;
+        }
+        let name = p.file_name().map(|s| s.to_string_lossy().to_ascii_lowercase());
+        let Some(name) = name else { continue };
+        if !name.ends_with(".gguf") || name.contains("mmproj") {
+            continue;
+        }
+        if !name.starts_with("mtp") && !name.contains("nextn") {
+            continue;
+        }
+        let info = crate::gguf::read(&p.to_string_lossy())?;
+        if info.nextn_layers > 0 {
+            return Some(p.to_string_lossy().to_string());
+        }
+    }
+    None
+}
+
+/// 主模型本身是否带 MTP 层（nextn_predict_layers > 0）
+pub fn model_has_mtp(model_path: &str) -> bool {
+    if model_path == "<model>" {
+        return false;
+    }
+    crate::gguf::read(model_path)
+        .map(|i| i.nextn_layers > 0)
         .unwrap_or(false)
 }
 
@@ -738,21 +839,50 @@ pub fn build_args(cfg: &Json, model_path: &str) -> Vec<String> {
     // MTP（多 token 预测）：模型自带 NextN 层时启用，能明显提升生成速度。
     // 很多模型没有 NextN 层，这时传 --spec-type draft-mtp 会让 llama-server
     // 直接启动失败（failed to create MTP context），所以先看一眼 GGUF 头。
+    // 自带没有 NextN 层、但同目录有 MTP 伴随文件（如 mtp-*.gguf）时也用，
+    // 通过 -md 把伴随文件当草稿模型。
+    let draft_n = cfg.i("launch.specDraftN", 2).clamp(1, 32);
+    let mut spec_used = false;
     if cfg.b("launch.mtp", false) {
-        let has_mtp = if model_path == "<model>" {
+        if model_path == "<model>" {
             // 参数预览之类的场景没有真实路径，按开关显示
-            true
-        } else {
-            crate::gguf::read(model_path)
-                .map(|i| i.nextn_layers > 0)
-                .unwrap_or(false)
-        };
-        if has_mtp {
             a.push("--spec-type".into());
             a.push("draft-mtp".into());
+            spec_used = true;
+        } else if crate::gguf::read(model_path)
+            .map(|i| i.nextn_layers > 0)
+            .unwrap_or(false)
+        {
+            a.push("--spec-type".into());
+            a.push("draft-mtp".into());
+            spec_used = true;
+        } else if let Some(mtp_file) = find_mtp_file(model_path) {
+            a.push("-md".into());
+            a.push(mtp_file);
+            a.push("--spec-type".into());
+            a.push("draft-mtp".into());
+            a.push("-ngld".into());
+            a.push("999".into());
+            a.push("--spec-draft-n-max".into());
+            a.push(draft_n.to_string());
+            spec_used = true;
         }
     }
 
+    // 外部草稿模型（dflash / dspark / eagle3）投机解码：
+    // 草稿文件放在主模型同目录，按架构自动识别，自动带上 -md / -ngld / n-max
+    if !spec_used && cfg.b("launch.specDraft", false) && model_path != "<model>" {
+        if let Some((draft_path, spec_type)) = find_draft_file(model_path) {
+            a.push("-md".into());
+            a.push(draft_path);
+            a.push("--spec-type".into());
+            a.push(spec_type);
+            a.push("-ngld".into());
+            a.push("999".into());
+            a.push("--spec-draft-n-max".into());
+            a.push(draft_n.to_string());
+        }
+    }
     // 输出上限：0 = 自动。思考型模型（chat template 里带 think/reasoning）
     // 需要足够的输出预算，否则容易把 token 全花在思考上、正文返回空
     let mo = cfg.i("adv.maxOutput", 0);

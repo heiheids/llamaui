@@ -176,7 +176,9 @@
     "vision": "Enable vision",
     "autoTranslate": "Auto-translate docs on new version",
     "mtp": "Enable MTP",
-    "engine": "Inference engine"
+    "engine": "Inference engine",
+    "specDraft": "Draft acceleration (dflash/dspark)",
+    "specDraftN": "Draft length (n-max)"
   },
   "hint": {
     "alias": "Model name used by the API; empty means the file path",
@@ -272,9 +274,11 @@
     "modelChangedWhileRunning": "Model selection changed; the server still runs the previous model. Stop the service, then start it to switch.",
     "profileApplied": "Profile applied; start the service to take effect",
     "estimateNote": "Estimates only; actual usage differs by roughly 2-10%",
-    "mtp": "When the model ships MTP (multi-token prediction) layers, --spec-type draft-mtp predicts several tokens at once; measured 30-40% faster generation. No effect if the model has no MTP layers.",
+    "mtp": "Auto-checked when the model has NextN layers or an MTP companion file is present; unchecked otherwise",
     "engine": "llama.cpp: the native engine, works with any GGUF. KVMem: keeps the full KV history in RAM/SSD so long contexts cost far less VRAM; needs KVMem's separate llama.cpp package (llama-kvmem-server.exe) in the app folder. Selecting a model auto-picks the engine by size (>8 GB goes to KVMem); you can override it here.",
-    "engineMissing": "No usable engine for this model - use Get KVMem or Get llama to download one"
+    "engineMissing": "No usable engine for this model - use Get KVMem or Get llama to download one",
+    "specDraft": "Auto-checked when a dflash/dspark/eagle3 draft GGUF sits next to the model; speculative decoding with an external draft model",
+    "specDraftN": "Tokens drafted per round; measured best at 1-2 on this card, 15 is 3x slower; default 2"
   },
   "err": {
     "network": "Network error",

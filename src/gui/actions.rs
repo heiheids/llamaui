@@ -855,6 +855,62 @@ pub fn sync_mmproj(g: &mut Gui) {
         .cfg
         .set_path("app.ctxAuto", Json::Bool(ctx_auto));
     let _ = app.store.save();
+
+    // ---- 投机解码自动判定 ----
+    // MTP 和外部草稿（dflash/dspark）都是按模型能力来的：
+    // 找到就自动勾选，找不到就取消，免得勾着没用的开关还以为开了加速。
+    let path = app
+        .lib
+        .find(&g.selected_id)
+        .map(|m| util::absolutize(&m.path))
+        .unwrap_or_default();
+    let has_mtp = !path.is_empty()
+        && (crate::settings::model_has_mtp(&path)
+            || crate::settings::find_mtp_file(&path).is_some());
+    let draft_found = if path.is_empty() {
+        None
+    } else {
+        crate::settings::find_draft_file(&path)
+    };
+    let has_draft = draft_found.is_some();
+    let mtp_changed = app.store.cfg.b("launch.mtp", false) != has_mtp;
+    let draft_changed = app.store.cfg.b("launch.specDraft", false) != has_draft;
+    app.store
+        .cfg
+        .set_path("launch.mtp", Json::Bool(has_mtp));
+    app.store
+        .cfg
+        .set_path("launch.specDraft", Json::Bool(has_draft));
+    if mtp_changed || draft_changed {
+        let _ = app.store.save();
+    }
+    if let Some(ctl) = g.fields.iter().find(|c| c.key == "launch.mtp") {
+        check_set(ctl.hwnd, has_mtp);
+    }
+    if let Some(ctl) = g.fields.iter().find(|c| c.key == "launch.specDraft") {
+        check_set(ctl.hwnd, has_draft);
+    }
+    if mtp_changed {
+        app.launcher.push_log(
+            &format!(
+                "MTP {} for {}",
+                if has_mtp { "enabled (NextN layers found)" } else { "disabled (no NextN layers)" },
+                name
+            ),
+            "",
+        );
+    }
+    if draft_changed {
+        match &draft_found {
+            Some((p, t)) => app.launcher.push_log(
+                &format!("draft model: {} ({})", p, t),
+                "",
+            ),
+            None => app
+                .launcher
+                .push_log("draft model: none found next to the model", ""),
+        }
+    }
     let _ = name;
 }
 

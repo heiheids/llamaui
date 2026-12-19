@@ -68,7 +68,9 @@ the models in the same folder.
 |---|---|
 | **Model alias** | The model name used by the API. Empty = file name. Short names are friendlier for agent frameworks |
 | **Context size (tokens)** | Usually the model's native maximum, auto-filled from the GGUF header. Agent frameworks often need ≥ 67000. Smaller saves VRAM |
-| **Auto-fit to VRAM (--fit)** | Let llama.cpp decide layers and context from the free device memory; it really does estimate KV, compute buffers and per-layer weights. On this 22 GB card with ub 64 it picked 339200 tokens. When on, Context size and GPU layers are ignored |
+| **Enable MTP** | Auto-checked when the model has NextN layers or an `mtp-*`/`nextn-*` companion file sits next to it; auto-unchecked otherwise (passing it without support makes llama-server fail) |
+| **Draft acceleration (dflash/dspark)** | Auto-checked when a `dflash-*`/`dspark-*`/`eagle3-*` draft GGUF is found next to the model; the matching `--spec-type` (draft-dflash / draft-dspark / draft-eagle3) is chosen from its architecture, with `-md` and `-ngld 999` |
+| **Draft length (n-max)** | Tokens drafted per round, default **2**. Measured best at 1-2 here; the official recommendation of 15 was 3x slower on the 22 GB card || **Auto-fit to VRAM (--fit)** | Let llama.cpp decide layers and context from the free device memory; it really does estimate KV, compute buffers and per-layer weights. On this 22 GB card with ub 64 it picked 339200 tokens. When on, Context size and GPU layers are ignored |
 | **VRAM headroom (MiB)** | How much VRAM `--fit` leaves unused, default 1024; try 256 to squeeze out more context |
 | **Minimum fitted context** | Lowest context `--fit` may shrink to before it errors |
 | **Batch / ubatch size** | `-b` / `-ub` drive prefill speed: same 8K prompt takes ~21 s at ub 512, ~25 s at ub 256, ~35 s at ub 64. A small ubatch is only needed to squeeze VRAM for very large contexts; below 128K prefer 1024/256 or 2048/512 || **Context checkpoints** | Context snapshots kept per slot (`-ctxcp`, default 32, 0 disables) so long documents can roll back without re-prefill |

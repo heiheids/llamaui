@@ -177,7 +177,9 @@
     "vision": "开启识图",
     "autoTranslate": "新版本自动生成中文解读",
     "mtp": "启用 MTP 加速",
-    "engine": "推理引擎"
+    "engine": "推理引擎",
+    "specDraft": "草稿加速（dflash/dspark）",
+    "specDraftN": "草稿长度（n-max）"
   },
   "hint": {
     "alias": "供 API 调用的模型名，留空则使用文件路径",
@@ -273,9 +275,11 @@
     "modelChangedWhileRunning": "已切换选中模型；服务仍在运行上一个模型，需先点「停止服务」再启动才会真正切换",
     "profileApplied": "已应用选中的配置，点「启动服务」生效",
     "estimateNote": "估算值仅供参考，实际误差约 2%~10%",
-    "mtp": "模型自带 MTP（多 token 预测）层时，通过 --spec-type draft-mtp 一次预测多个 token，实测生成速度可提升 30%~40%；模型不支持时开启无效果",
+    "mtp": "模型自带 NextN 层或同目录有 MTP 伴随文件（mtp-*/nextn-*）时自动勾选；找不到就不勾，勾了也不会生效",
     "engine": "llama.cpp：原生引擎，兼容所有 GGUF。KVMem：把完整 KV 历史放内存/SSD，长上下文更省显存，需要单独下载 KVMem 的 llama.cpp 版包（llama-kvmem-server.exe）放进程序目录。选模型时会按权重大小自动切换（>8 GB 走 KVMem），也可在此手动覆盖。",
-    "engineMissing": "该模型缺少可用引擎，请点「KVMem 下载」或「llama 下载」获取对应引擎"
+    "engineMissing": "该模型缺少可用引擎，请点「KVMem 下载」或「llama 下载」获取对应引擎",
+    "specDraft": "同目录发现 dflash/dspark/eagle3 草稿 GGUF 时自动勾选；用外部草稿模型投机解码，本机实测只在中低档长度下有效",
+    "specDraftN": "每轮草稿预测多少 token；本机实测 1~2 最好，15 反而慢三倍，默认 2"
   },
   "err": {
     "network": "网络错误",
